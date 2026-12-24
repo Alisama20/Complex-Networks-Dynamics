@@ -33,7 +33,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-dependencies = ["networkx>=3.2", "numpy>=1.26", "scipy>=1.12", "torch>=2.4", "torchdiffeq>=0.2.4"]
+dependencies = ["networkx>=3.3", "numpy>=1.26", "scipy>=1.12", "torch>=2.4", "torchdiffeq>=0.2.4"]
 dynamic = ["readme", "version"]
 
 [project.optional-dependencies]
@@ -48,6 +48,13 @@ Changelog = "https://github.com/Alisama20/netdyn/blob/main/CHANGELOG.md"
 dev = ["mypy>=1.13", "pytest>=8", "pytest-cov>=6", "ruff>=0.9"]
 
 # The development does not need the version of PyTorch for graphics cards, which is very large.
+[tool.uv]
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu" }]
 
@@ -80,7 +87,7 @@ include = [
 [tool.pytest.ini_options]
 addopts = ["--strict-config", "--strict-markers", "--doctest-modules"]
 testpaths = ["src", "tests"]
-filterwarnings = ["error"]
+filterwarnings = ["error", "ignore:.* not found, skipping conversion test:ImportWarning"]
 
 [tool.coverage.run]
 source = ["netdyn"]

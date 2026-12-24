@@ -64,7 +64,7 @@ class Network:
             matrix = sparse.coo_array(links)
             matrix.sum_duplicates()
             matrix.eliminate_zeros()
-            index = torch.from_numpy(np.stack(matrix.coords).astype(np.int64))
+            index = torch.from_numpy(np.stack([matrix.row, matrix.col]).astype(np.int64))
             weight = torch.from_numpy(matrix.data.astype(float))
         else:
             # A tensor keeps its gradient.
