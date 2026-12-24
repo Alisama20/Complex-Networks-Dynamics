@@ -14,6 +14,7 @@ Give it a graph of [NetworkX](https://networkx.org/) or a matrix, and choose wha
 
 - **Nine models** ready to use, each one with its paper.
 - **Your own model** in a few lines: what a node does, and what goes through a link.
+- **The links of a network**, from the signals of its nodes. It found the wires of a real experiment, and also the ones in the wrong place.
 - **Equilibrium and stability** of any model, without a derivative by hand.
 - **Many simulations at once**, on the processor or on a graphics card.
 - **Gradients** of the result, to fit or to optimize a network.
@@ -33,6 +34,7 @@ An infection in a network of 10000 people, 20 times:
 
 ```python
 import networkx as nx
+import numpy as np
 from netdyn import Epidemic, simulate
 
 people = nx.barabasi_albert_graph(10_000, 3, seed=1)
@@ -93,6 +95,37 @@ simulate(Heat(), nx.path_graph(5), time=10, start=[100, 0, 0, 0, 0])
 simulate(Fashion(friends=3), people, time=10, start=0.2)
 ```
 
+## Find the links
+
+Often we can measure the nodes, but nobody knows the links: neurons, genes, machines. `find_links` finds them from the signals, with their directions. It does not need the equations of the nodes.
+
+```python
+from netdyn import Kuramoto, find_links
+
+truth = nx.gnp_random_graph(20, 0.15, seed=1, directed=True)
+clocks = Kuramoto(np.random.default_rng(1).normal(size=20), coupling=0.1)
+run = simulate(clocks, truth, time=np.linspace(0, 300, 3001), seed=1)
+
+links = find_links(run["phase"], link=clocks.link)
+links.matrix(false=0.01)  # the 60 links, and a false one
+links.score  # how many errors each one is away from zero
+```
+
+Without `link`, it looks for an effect that is proportional to the signal of the other node.
+
+This is a real experiment [15]: 28 chaotic electronic circuits with 42 wires, and a measurement of one second of their voltages. The authors made 20 networks and published the wires of each one. How well does a method separate the pairs with a wire from the others? An area under the ROC curve of 1 is perfect, and 0.5 is chance:
+
+| Mean of the 20 networks | `netdyn` | Published [16] |
+|---|---|---|
+| Weak coupling, 0.01 | 0.988 | 0.70 |
+| Strong coupling, 0.1 | 0.992 | 0.92 |
+
+The errors that remain are interesting. If each circuit keeps its largest scores, as many as wires it has, 543 of the 560 circuits receive exactly the wires of the file. In 11 of the others a wire brings the signal of a different circuit, and two independent measurements agree. In the last 6 a wire has no signal, and 5 of them go to the same circuit. So the most probable reason is not the method, but how somebody connected those wires. This is the network 2:
+
+<img width="860" alt="The wires of the second network. Three wires to the circuit 5 come from the circuits 13, 18 and 20, and not from 12, 15 and 17. Their scores are between 13 and 29, and the ones of the pairs without a wire are below 5" src="docs/images/circuits.png">
+
+[`circuits.py`](benchmarks/circuits.py) downloads the data and repeats everything.
+
 ## Equilibrium and stability
 
 `equilibrium` finds a state that does not change, and how fast the small disturbances grow or disappear. PyTorch makes the derivatives, so it also works with your models.
@@ -100,7 +133,6 @@ simulate(Fashion(friends=3), people, time=10, start=0.2)
 A neuron of the squid is quiet with a small current. When does it begin to fire without end?
 
 ```python
-import numpy as np
 from netdyn import HodgkinHuxley, equilibrium
 
 alone = np.zeros((1, 1))
@@ -158,6 +190,7 @@ The processor has 16 threads and the card is an NVIDIA RTX PRO 2000. With less t
 - Only the first variable of a `Flow` goes through the links, and it arrives without a delay.
 - There is no noise in a `Flow`.
 - The links do not change with the time.
+- `find_links` needs signals that are different. If the nodes move together, one of them has information about another one also without a link. With 28 neurons in the same rhythm and a noise of 2 %, most of the links that it finds are false.
 - `equilibrium` works with dense matrices, up to some thousands of variables.
 - In a network where everybody has a link to everybody, a `Switch` changes one node after another, and it is slow.
 
@@ -189,6 +222,8 @@ Bugs, questions and new models are welcome in the [issues](https://github.com/Al
 12. A. S. Mata and S. C. Ferreira, *Europhysics Letters* **103**, 48003 (2013).
 13. F. Vazquez and V. M. Eguíluz, *New Journal of Physics* **10**, 063011 (2008).
 14. D. J. Amit, H. Gutfreund and H. Sompolinsky, *Physical Review Letters* **55**, 1530 (1985).
+15. V. Vera-Ávila, R. Sevilla-Escoboza, A. A. Lozano-Sánchez, R. R. Rivera-Durán and J. M. Buldú, *Data in Brief* **28**, 105012 (2020). The data are in [Zenodo](https://doi.org/10.5281/zenodo.3521009).
+16. S. Li, B. Singhal and J.-S. Li, [arXiv:2310.15990](https://arxiv.org/abs/2310.15990) (2023). The values are the means of its Figure 6, read from the picture.
 
 ## Author
 
