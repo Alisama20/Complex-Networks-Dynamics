@@ -51,9 +51,29 @@ The eigenvalues of $`J`$ say what happens to a small disturbance. If all the rea
 
 Stable does not mean that a simulation ends there. A power grid with little damping can go back to its equilibrium after a small disturbance, and fall in a blackout after a large one.
 
+## The links from the signals
+
+`find_links` has a signal $`x_i(t)`$ of each node, and it does not know the equations. The idea is the one of Granger [4]: there is a link from $`j`$ to $`i`$ if the past of $`j`$ improves the prediction of $`i`$ from its own past. For each node, the change of the signal after a short time $`h`$ is
+
+```math
+x_i(t+h) - x_i(t) = f_i\big( x_i(t), x_i(t-\tau), x_i(t-2\tau), \dots \big) + \sum_j \sum_k c_{ijk}\, m_{ij}(t - k h) + \text{noise} ,
+```
+
+where $`m_{ij}`$ is the message through the link: $`x_j`$, or the result of `link`. The delays of the own signal replace the variables that nobody measured, and $`f_i`$ can be any function.
+
+1. $`f_i`$ is a straight part and 600 waves with random directions [5]. The program fits with it the change of the signal, and also each message, and it keeps what is left. After this, $`f_i`$ is not in the equation any more, and the $`c_{ijk}`$ are a problem of least squares [6].
+2. The rest is not independent from one sample to the next one. The errors come from the differences between 60 blocks of time.
+3. All the links have the same form in time, $`c_{ijk} = a_{ij}\, p_k`$. The profile $`p`$ is the first singular vector of all the coefficients divided by their errors, and it reduces eight numbers to one strength $`a_{ij}`$ for each pair.
+4. The score is the strength divided by its error. Most of the pairs do not have a link, so the median of the scores has to be the one of a normal number. If it is larger, all the scores are divided by the same number.
+5. `matrix` keeps the links with the method of Benjamini and Hochberg [7], which controls the fraction of false links.
+
+The time $`h`$ is the one in which the correlation of the messages with themselves falls 10 %.
+
+In the experiment with 28 circuits, most of the wires are visible also with the lowest value of the coupling, that the authors call zero. A variable resistance controls the coupling, and its largest value does not cut the wire completely.
+
 ## Memory
 
-The network of `memory` has the strengths of Hebb [4],
+The network of `memory` has the strengths of Hebb [8],
 
 ```math
 A_{ij} = \frac{1}{N} \sum_\mu \xi_i^\mu \xi_j^\mu ,
@@ -66,4 +86,8 @@ where $`\xi = 2s - 1`$ is one or minus one. The rate to fire is $`1 / (1 + e^{-2
 1. J. R. Dormand and P. J. Prince, *Journal of Computational and Applied Mathematics* **6**, 19 (1980).
 2. R. T. Q. Chen, Y. Rubanova, J. Bettencourt and D. Duvenaud, *Advances in Neural Information Processing Systems* **31** (2018).
 3. C. T. Kelley and D. E. Keyes, *SIAM Journal on Numerical Analysis* **35**, 508 (1998).
-4. J. J. Hopfield, *Proceedings of the National Academy of Sciences* **79**, 2554 (1982).
+4. C. W. J. Granger, *Econometrica* **37**, 424 (1969).
+5. A. Rahimi and B. Recht, *Advances in Neural Information Processing Systems* **20** (2007).
+6. P. M. Robinson, *Econometrica* **56**, 931 (1988).
+7. Y. Benjamini and Y. Hochberg, *Journal of the Royal Statistical Society B* **57**, 289 (1995).
+8. J. J. Hopfield, *Proceedings of the National Academy of Sciences* **79**, 2554 (1982).

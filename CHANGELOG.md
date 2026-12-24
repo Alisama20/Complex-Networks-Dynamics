@@ -2,6 +2,13 @@
 
 The format is the one of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-24
+
+### Added
+
+- `find_links`: the links of a network from the signals of its nodes, with their directions, their errors and without the equations. `Links.matrix` keeps the clear ones, and `Links.mutual` joins the two directions.
+- `benchmarks/circuits.py`: the wires between 28 real circuits in 20 networks, and a comparison with published results.
+
 ## [0.1.0] - 2026-12-24
 
 First version as a package. The tag `coursework` has the exercises that it began with.
@@ -19,4 +26,5 @@ First version as a package. The tag `coursework` has the exercises that it began
 
 - The license is MIT. It was GPL-2.0.
 
+[0.2.0]: https://github.com/Alisama20/netdyn/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Alisama20/netdyn/releases/tag/v0.1.0

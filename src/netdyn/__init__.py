@@ -1,5 +1,6 @@
-"""Simulate the dynamics of networks with PyTorch."""
+"""Simulate the dynamics of networks with PyTorch, and find their links."""
 
+from .infer import Links, find_links
 from .measure import disagreement, memory, order_parameter, overlap
 from .models import (
     Epidemic,
@@ -26,6 +27,7 @@ __all__ = [
     "Hopfield",
     "Kuramoto",
     "Languages",
+    "Links",
     "LotkaVolterra",
     "Network",
     "PowerGrid",
@@ -34,10 +36,11 @@ __all__ = [
     "Voter",
     "disagreement",
     "equilibrium",
+    "find_links",
     "memory",
     "order_parameter",
     "overlap",
     "simulate",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
