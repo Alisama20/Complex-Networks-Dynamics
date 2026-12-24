@@ -206,7 +206,7 @@ def test_wrong_options(change, message):
 
 
 def test_wrong_models():
-    with pytest.raises(TypeError, match="Flow or a Switch"):
+    with pytest.raises(TypeError, match="a Flow, a Switch or Stages"):
         simulate("neurons", PAIR, 1)
     with pytest.raises(TypeError, match="only a Flow"):
         equilibrium(Voter(), PAIR)

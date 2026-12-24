@@ -12,9 +12,10 @@ Give it a graph of [NetworkX](https://networkx.org/) or a matrix, and choose wha
 
 <img width="860" alt="An infection in a network of people, clocks that synchronize with their neighbours, a signal that travels between neurons, and a memory that repairs a damaged picture of a heart" src="docs/images/overview.png">
 
-- **Nine models** ready to use, each one with its paper.
+- **Twelve models** ready to use, each one with its paper.
+- **Real contacts**: links with a strength, that change between the day and the night.
 - **Your own model** in a few lines: what a node does, and what goes through a link.
-- **The links of a network**, from the signals of its nodes. It found the wires of a real experiment, and also the ones in the wrong place.
+- **The links of a network**, from the signals of its nodes. It found the wires of a real experiment, and also some that are probably in the wrong place.
 - **Equilibrium and stability** of any model, without a derivative by hand.
 - **Many simulations at once**, on the processor or on a graphics card.
 - **Gradients** of the result, to fit or to optimize a network.
@@ -60,17 +61,20 @@ In this network a few people have hundreds of contacts, and the infection surviv
 | `HodgkinHuxley` | neurons with their real currents and voltages | [4] |
 | `LotkaVolterra` | species that eat or help each other | [5] |
 | `Epidemic` | infections without immunity | [6] |
+| `SIR` | infections with immunity, for some time or for ever | [17] |
+| `SEIR` | infections that wait before they pass to others | [18] |
+| `Rumor` | news that people tell until everybody knows them | [19] |
 | `Voter` | opinions that people copy | [7] |
 | `Languages` | two languages that compete | [8] |
 | `Hopfield` | neurons that remember patterns | [9] |
 
-The first five are a `Flow`, with quantities that change continuously, and the others are a `Switch`, with nodes that go at random between two states. The parameters can be a number, or one for each node.
+The first five are a `Flow`, with quantities that change continuously. `SIR`, `SEIR` and `Rumor` are `Stages`, with nodes that go at random between several states, and the others are a `Switch`, with only two. The parameters can be a number, or one for each node.
 
 ## Your own model
 
 ```python
 from dataclasses import dataclass
-from netdyn import Flow, Switch
+from netdyn import Flow, Stages, Switch
 
 
 class Heat(Flow):
@@ -91,9 +95,44 @@ class Fashion(Switch):
         return total >= self.friends, 0.1  # rates to begin and to stop
 
 
+class Forest(Stages):
+    states = ("tree", "fire", "ash")
+
+    def rates(self, total, strength):  # total has the sum of the links from each state
+        return {("tree", "fire"): 3 * total["fire"], ("fire", "ash"): 1}
+
+
 simulate(Heat(), nx.path_graph(5), time=10, start=[100, 0, 0, 0, 0])
 simulate(Fashion(friends=3), people, time=10, start=0.2)
+simulate(Forest(), nx.grid_graph((50, 50)), time=10, start={"fire": 0.01})["ash"]
 ```
+
+## An epidemic with real contacts
+
+In a conference, 403 people had sensors that measured who was face to face with whom [20]. A `Calendar` has the contacts of each day, and the nights without contacts. Who should get a vaccine first?
+
+```python
+from netdyn import SEIR, Calendar
+
+week = Calendar([(people, 1 / 3), (None, 2 / 3)])  # together during 8 hours of each day
+run = simulate(SEIR(infection=2, onset=1, recovery=0.5), week, time=30, start={"infected": 0.01})
+run["infected"].sum(-1)  # people with the infection at each time
+```
+
+<img width="860" alt="Mean number of infections against the fraction of people with a vaccine. With 10 % of the people it goes from 83 to 56 if they are random, to 38 if a random person names them, and to 8 if they are the ones who spend more time with others" src="docs/images/vaccine.png">
+
+A vaccine for the 10 % of the people who spend more time with others does more than a vaccine for 40 % at random. If nobody knows the contacts, there is a trick [21]: ask random people for somebody that they meet, and give it to that person. This is [`vaccine.py`](examples/vaccine.py).
+
+The authors of the experiment published 5000 simulations of an epidemic with these contacts [20]. [`conference.py`](benchmarks/conference.py) repeats them:
+
+| | `netdyn` | Published |
+|---|---|---|
+| The first person infects nobody | 48.2 % | 46.4 % |
+| More than 40 infections | 34.5 % | 35.2 % |
+| Mean number of infections in that case | 204 | 210 |
+| The same three, if all the contacts have the same duration | 42.4 %, 45.6 %, 284 | 41.7 %, 46.3 %, 285 |
+
+The paper does not say at what time the epidemic begins. Here it is at midnight. If it begins with the first contact of the day, the first number is near 40 %, and the size of the large epidemics is the same.
 
 ## Find the links
 
@@ -168,6 +207,7 @@ coupling.grad  # 0.468
 | Strongest interactions of a stable ecosystem | 0.1003(3) | 0.1000 | theory [5] |
 | Threshold of an epidemic in a square lattice | 0.4122(3) | 0.41219 | simulation [11] |
 | Threshold if everybody has six random contacts | 0.2025(5) | 0.2026 | simulation [12] |
+| People without the infection after an epidemic with immunity, with four random contacts | 0.2295(6) | 0.2294 | exact [22] |
 | Links between different opinions, with four neighbours | 0.3331(1) | 0.3333 | theory [13] |
 | Similarity to a pattern in a memory with 50 | 0.9647(10) | 0.9662 | theory [14] |
 
@@ -186,19 +226,18 @@ The processor has 16 threads and the card is an NVIDIA RTX PRO 2000. With less t
 
 ## Limits
 
-- The nodes of a `Switch` have two states, so there is no immunity after an infection yet.
 - Only the first variable of a `Flow` goes through the links, and it arrives without a delay.
 - There is no noise in a `Flow`.
-- The links do not change with the time.
+- The time until a change of a node has an exponential distribution, so all the infections do not last the same.
 - `find_links` needs signals that are different. If the nodes move together, one of them has information about another one also without a link. With 28 neurons in the same rhythm and a noise of 2 %, most of the links that it finds are false.
 - `equilibrium` works with dense matrices, up to some thousands of variables.
-- In a network where everybody has a link to everybody, a `Switch` changes one node after another, and it is slow.
+- In a network where everybody has a link to everybody, a `Switch` or `Stages` changes one node after another, and it is slow.
 
 [EoN](https://github.com/springer-math/Mathematics-of-Epidemics-on-Networks) has more models of epidemics, [Brian](https://briansimulator.org/) more models of neurons, and [NetworkDynamics.jl](https://github.com/JuliaDynamics/NetworkDynamics.jl) more kinds of links, in Julia.
 
 ## Examples
 
-The [notebook](examples/netdyn.ipynb) has a short tour, and it also works [in the browser](https://colab.research.google.com/github/Alisama20/netdyn/blob/main/examples/netdyn.ipynb). [`overview.py`](examples/overview.py), [`epidemic.py`](examples/epidemic.py) and [`blackout.py`](examples/blackout.py) make the pictures of this page. They need Matplotlib: `pip install "netdyn[examples]"`.
+The [notebook](examples/netdyn.ipynb) has a short tour, and it also works [in the browser](https://colab.research.google.com/github/Alisama20/netdyn/blob/main/examples/netdyn.ipynb). [`overview.py`](examples/overview.py), [`epidemic.py`](examples/epidemic.py), [`vaccine.py`](examples/vaccine.py) and [`blackout.py`](examples/blackout.py) make the pictures of this page. They need Matplotlib: `pip install "netdyn[examples]"`.
 
 [The method](docs/method.md) explains the equations and the algorithms.
 
@@ -224,6 +263,12 @@ Bugs, questions and new models are welcome in the [issues](https://github.com/Al
 14. D. J. Amit, H. Gutfreund and H. Sompolinsky, *Physical Review Letters* **55**, 1530 (1985).
 15. V. Vera-Ávila, R. Sevilla-Escoboza, A. A. Lozano-Sánchez, R. R. Rivera-Durán and J. M. Buldú, *Data in Brief* **28**, 105012 (2020). The data are in [Zenodo](https://doi.org/10.5281/zenodo.3521009).
 16. S. Li, B. Singhal and J.-S. Li, [arXiv:2310.15990](https://arxiv.org/abs/2310.15990) (2023). The values are the means of its Figure 6, read from the picture.
+17. W. O. Kermack and A. G. McKendrick, *Proceedings of the Royal Society A* **115**, 700 (1927).
+18. R. M. Anderson and R. M. May, *Infectious Diseases of Humans*, Oxford University Press (1991).
+19. D. J. Daley and D. G. Kendall, *Nature* **204**, 1118 (1964).
+20. J. Stehlé et al., *BMC Medicine* **9**, 87 (2011). The public data are from M. Génois and A. Barrat, *EPJ Data Science* **7**, 11 (2018), in [SocioPatterns](http://www.sociopatterns.org/datasets/sfhh-conference-data-set/).
+21. R. Cohen, S. Havlin and D. ben-Avraham, *Physical Review Letters* **91**, 247901 (2003).
+22. J. C. Miller, A. C. Slim and E. M. Volz, *Journal of the Royal Society Interface* **9**, 890 (2012).
 
 ## Author
 
