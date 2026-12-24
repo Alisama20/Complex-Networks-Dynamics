@@ -1,6 +1,6 @@
 """Compare with exact results and with published simulations.
 
-Run ``python benchmarks/known.py``, or give the names of some rows. All of them take about three
+Run ``python benchmarks/known.py``, or give the names of some rows. All of them take about four
 minutes in a laptop.
 """
 
@@ -90,6 +90,23 @@ def random_network():
     return np.mean(found), np.std(found) / 2, 0.2026
 
 
+def immunity():
+    """Fraction of people without the infection at the end, with four random contacts for each."""
+    infection, first = 0.8, 0.05
+    found = []
+    for seed in range(4):
+        network = nd.Network(nx.random_regular_graph(4, 50_000, seed=seed))
+        start = {"infected": first}
+        run = nd.simulate(
+            nd.SIR(infection), network, [20], start=start, runs=20, step=0.05, seed=seed
+        )
+        found += run["susceptible"][0].double().mean(-1).tolist()
+    # Probability that a contact never brings the infection.
+    pass_on = infection / (1 + infection)
+    safe = brentq(lambda x: 1 - pass_on + pass_on * (1 - first) * x**3 - x, 0, 0.99)
+    return np.mean(found), np.std(found) / len(found) ** 0.5, (1 - first) * safe**4
+
+
 def opinions():
     """Fraction of the links between different opinions if everybody has four neighbours."""
     size, degree = 20_000, 4
@@ -140,6 +157,7 @@ ROWS = {
         "Vojta, Farquhar and Mast, Physical Review E 79, 011111 (2009)",
     ),
     "random network": (random_network, "Mata and Ferreira, Europhysics Letters 103, 48003 (2013)"),
+    "immunity": (immunity, "Miller, Slim and Volz, J. Royal Society Interface 9, 890 (2012)"),
     "opinions": (opinions, "Vazquez and Eguiluz, New Journal of Physics 10, 063011 (2008)"),
     "memory": (
         memory,

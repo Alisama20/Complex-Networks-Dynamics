@@ -29,6 +29,14 @@ The program divides the nodes in blocks without links inside. Then all the nodes
 
 A random network with eight links for each node has about seven blocks, so there is little loss in a graphics card. If everybody has a link to everybody, each node is a block.
 
+## Nodes with several states
+
+`Stages` uses the same blocks. While the neighbours of a node wait, its rates are constant, so the time until its next change has an exponential distribution. The program takes that time at random. If it is shorter than the duration of the step, the node changes to one of the possible states, with probabilities in the proportion of the rates, and it begins again with the time that is left. The only error is again the one of the blocks, which falls with the square of the step.
+
+## Links that change
+
+A `Calendar` divides the simulation in pieces with constant links. Each piece begins with the state at the end of the one before, and a step never crosses a change of the links.
+
 ## Equilibrium
 
 To find a state with $`\dot x = 0`$ the program makes implicit steps,

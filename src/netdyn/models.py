@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, ClassVar, Self, TypeAlias
 
@@ -17,7 +17,7 @@ Values: TypeAlias = Any
 
 
 class Model(ABC):
-    """What `Flow` and `Switch` have in common."""
+    """What `Flow`, `Switch` and `Stages` have in common."""
 
     variables: ClassVar[tuple[str, ...]]
 
@@ -394,3 +394,136 @@ class Hopfield(Switch):
         fire = torch.sigmoid(2 * field / torch.where(cold, 1, temperature))
         fire = torch.where(cold, (field.sign() + 1) / 2, fire)
         return fire, 1 - fire
+
+
+class Stages(Model):
+    r"""Nodes that change at random between several states.
+
+    To make a model, write a class with the names of the states and the function `rates`. If it is
+    a dataclass, its parameters can be a number, or an array with one for each node.
+
+    Examples
+    --------
+    A forest where the fire goes from tree to tree:
+
+    >>> import networkx as nx
+    >>> from netdyn import simulate
+    >>> class Forest(Stages):
+    ...     states = ("tree", "fire", "ash")
+    ...
+    ...     def rates(self, total, strength):
+    ...         return {("tree", "fire"): 5 * total["fire"], ("fire", "ash"): 1}
+    >>> start = {"fire": [1] + 399 * [0]}
+    >>> run = simulate(Forest(), nx.grid_graph((20, 20)), time=50, start=start, seed=1)
+    >>> int(run["ash"][-1].sum())
+    397
+    """
+
+    variables: ClassVar[tuple[str, ...]] = ("state",)
+    states: ClassVar[tuple[str, ...]]
+
+    @abstractmethod
+    def rates(self, total: Mapping[str, Tensor], strength: Tensor) -> dict[tuple[str, str], Any]:
+        """Return the rate of each possible change, from one state to another.
+
+        Parameters
+        ----------
+        total
+            For each state, the sum of the strengths of the links from nodes in that state.
+        strength
+            Sum of the strengths of all the links that arrive.
+        """
+
+    def initial(self, shape: tuple[int, ...], generator: torch.Generator) -> tuple[Any, ...]:
+        """All the states with the same probability."""
+        return ({name: 1 / len(self.states) for name in self.states},)
+
+
+@dataclass(frozen=True)
+class SIR(Stages):
+    """Infections with immunity: susceptible, infected and recovered.
+
+    With a loss of the immunity, people can have the infection again after some time. For a
+    vaccine, some people begin as recovered.
+
+    References
+    ----------
+    W. O. Kermack and A. G. McKendrick, *Proceedings of the Royal Society A* **115**, 700 (1927).
+    """
+
+    states: ClassVar[tuple[str, ...]] = ("susceptible", "infected", "recovered")
+
+    infection: Values
+    recovery: Values = 1.0
+    loss: Values = 0.0
+
+    def rates(self, total: Mapping[str, Tensor], strength: Tensor) -> dict[tuple[str, str], Any]:
+        """Return the rates of infection, of recovery and of loss of the immunity."""
+        return {
+            ("susceptible", "infected"): self.infection * total["infected"],
+            ("infected", "recovered"): self.recovery,
+            ("recovered", "susceptible"): self.loss,
+        }
+
+    def initial(self, shape: tuple[int, ...], generator: torch.Generator) -> tuple[Any, ...]:
+        """One infected person out of a hundred."""
+        return ({"infected": 0.01},)
+
+
+@dataclass(frozen=True)
+class SEIR(Stages):
+    """Infections with immunity, where people do not infect at the beginning.
+
+    An exposed person has the infection, and begins to infect with the rate `onset`.
+
+    References
+    ----------
+    R. M. Anderson and R. M. May, *Infectious Diseases of Humans*, Oxford (1991).
+    """
+
+    states: ClassVar[tuple[str, ...]] = ("susceptible", "exposed", "infected", "recovered")
+
+    infection: Values
+    onset: Values = 1.0
+    recovery: Values = 1.0
+
+    def rates(self, total: Mapping[str, Tensor], strength: Tensor) -> dict[tuple[str, str], Any]:
+        """Return the rates of infection, of the end of the wait and of recovery."""
+        return {
+            ("susceptible", "exposed"): self.infection * total["infected"],
+            ("exposed", "infected"): self.onset,
+            ("infected", "recovered"): self.recovery,
+        }
+
+    def initial(self, shape: tuple[int, ...], generator: torch.Generator) -> tuple[Any, ...]:
+        """One infected person out of a hundred."""
+        return ({"infected": 0.01},)
+
+
+@dataclass(frozen=True)
+class Rumor(Stages):
+    """News that people tell until it is not new any more.
+
+    A spreader tells the rumor to the ones who do not know it, and stops after meeting somebody
+    who already knew it.
+
+    References
+    ----------
+    D. J. Daley and D. G. Kendall, *Nature* **204**, 1118 (1964).
+    """
+
+    states: ClassVar[tuple[str, ...]] = ("ignorant", "spreader", "stifler")
+
+    telling: Values = 1.0
+    stopping: Values = 1.0
+
+    def rates(self, total: Mapping[str, Tensor], strength: Tensor) -> dict[tuple[str, str], Any]:
+        """Return the rates to hear the rumor and to stop."""
+        return {
+            ("ignorant", "spreader"): self.telling * total["spreader"],
+            ("spreader", "stifler"): self.stopping * (total["spreader"] + total["stifler"]),
+        }
+
+    def initial(self, shape: tuple[int, ...], generator: torch.Generator) -> tuple[Any, ...]:
+        """One spreader out of a hundred people."""
+        return ({"spreader": 0.01},)

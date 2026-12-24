@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable
+from collections.abc import Hashable, Iterator, Sequence
 from functools import cached_property
 from typing import Any
 
@@ -113,3 +113,67 @@ class Network:
     def dense(self) -> Tensor | None:
         """The matrix if it has few zeros, because then it is faster than the list of links."""
         return self.matrix if 4 * len(self.weight) > self.size**2 else None
+
+
+class Calendar:
+    """Links that change with the time, such as the contacts of the day and of the night.
+
+    Parameters
+    ----------
+    parts
+        Pairs with a network and its duration. When the last one ends, the first one begins again.
+        A duration can be infinite. Instead of a network, ``None`` means that there are no links.
+        All the networks need the same nodes in the same order.
+
+    Examples
+    --------
+    Two people who meet during a third of each day:
+
+    >>> import networkx as nx
+    >>> Calendar([(nx.path_graph(2), 1 / 3), (None, 2 / 3)])
+    Calendar(2 nodes, 2 networks)
+    """
+
+    size: int
+    networks: list[Network]
+    durations: list[float]
+
+    def __init__(self, parts: Sequence[tuple[Any, float]]) -> None:
+        networks = [None if links is None else Network(links) for links, _ in parts]
+        known = [network for network in networks if network is not None]
+        if not known:
+            raise ValueError("a calendar needs at least one network")
+        if any(network.nodes != known[0].nodes for network in known):
+            raise ValueError("all the networks need the same nodes in the same order")
+        self.size = known[0].size
+        self.durations = [float(duration) for _, duration in parts]
+        if not min(self.durations) > 0:
+            raise ValueError("the durations must be positive")
+        empty = Network(sparse.coo_array((self.size, self.size)))
+        empty.nodes = known[0].nodes
+        self.networks = [empty if network is None else network for network in networks]
+
+    def __repr__(self) -> str:
+        """Return the numbers of nodes and networks."""
+        return f"Calendar({self.size} nodes, {len(self.networks)} networks)"
+
+    def to(self, device: torch.device | str | None, dtype: torch.dtype) -> Calendar:
+        """Copy the networks to a device."""
+        networks = [network.to(device, dtype) for network in self.networks]
+        return Calendar(list(zip(networks, self.durations, strict=True)))
+
+    def pieces(self, times: list[float]) -> Iterator[tuple[int, float, list[float]]]:
+        """Divide a simulation in pieces with constant links.
+
+        Each one is the number of the network, the duration of the piece, and the times of the
+        results inside, all from the beginning of the piece.
+        """
+        begin, place, number = 0.0, 0, 0
+        while place < len(times):
+            end = begin + self.durations[number]
+            last = place
+            while last < len(times) and times[last] <= end + 1e-12 * max(1.0, abs(end)):
+                last += 1
+            inside = [min(time, end) - begin for time in times[place:last]]
+            yield number, (inside[-1] if last == len(times) else end - begin), inside
+            begin, place, number = end, last, (number + 1) % len(self.networks)

@@ -14,8 +14,8 @@ import torch
 from torch import Tensor
 from torchdiffeq import odeint
 
-from .models import Flow, Model, Switch
-from .network import Network
+from .models import Flow, Model, Stages, Switch
+from .network import Calendar, Network
 
 
 @dataclass(frozen=True)
@@ -23,14 +23,18 @@ class Run:
     """Result of a simulation.
 
     ``run["v"]`` is the variable ``v`` of the model. Its first index is the time and the last one
-    the node. If there are several runs, they are in the middle.
+    the node. If there are several runs, they are in the middle. After a simulation of `Stages`,
+    ``run["infected"]`` says which nodes are in that state.
     """
 
     time: Tensor
     states: dict[str, Tensor]
+    names: tuple[str, ...] = ()
 
     def __getitem__(self, variable: str) -> Tensor:
-        """Return a variable."""
+        """Return a variable, or the nodes in a state."""
+        if variable in self.names:
+            return self.states["state"] == self.names.index(variable)
         return self.states[variable]
 
     @property
@@ -56,21 +60,23 @@ def simulate(
     Parameters
     ----------
     model
-        One of the package, or yours from `Flow` or `Switch`.
+        One of the package, or yours from `Flow`, `Switch` or `Stages`.
     network
-        What `Network` accepts, such as a graph of NetworkX or a matrix.
+        What `Network` accepts, such as a graph of NetworkX or a matrix. If the links change with
+        the time, a `Calendar`.
     time
         Times of the results, from the start. A number means 201 times from zero to it.
     start
         State at the beginning: a dictionary with the variables, or only the values if the model
         has one variable. The values are a number for all the nodes, one for each node, or one for
         each run and node. In a `Switch`, a number between zero and one is the probability of the
-        state one. By default the model chooses.
+        state one. In `Stages`, a dictionary with the probability of some states, and the rest of
+        the nodes have the first state that is not in it. By default the model chooses.
     runs
         Number of simulations at the same time, each one with its own random numbers.
     step
-        Only for `Switch`. The error falls with its square, and there is no error in the
-        equilibrium of `Hopfield`.
+        Not for `Flow`. The error falls with its square, and there is no error in the equilibrium
+        of `Hopfield`.
     tolerance
         Only for `Flow`. Relative error of each step of the solver.
     seed
@@ -96,14 +102,14 @@ def simulate(
     >>> bool(run["state"][-1].double().mean() > 0.6)
     True
     """
-    network = Network(network)
+    calendar = network if isinstance(network, Calendar) else Calendar([(network, math.inf)])
     times = torch.as_tensor(time, dtype=torch.float64).detach().cpu()
     if times.ndim == 0:
         times = torch.linspace(0, float(times), 201, dtype=torch.float64)
     if len(times) == 0 or times[0] < 0 or bool((times.diff() <= 0).any()):
         raise ValueError("the times must be positive and increase")
-    if not isinstance(model, Flow | Switch):
-        raise TypeError("the model must be a Flow or a Switch")
+    if not isinstance(model, Flow | Switch | Stages):
+        raise TypeError("the model must be a Flow, a Switch or Stages")
     if step <= 0 or tolerance <= 0:
         raise ValueError("the step and the tolerance must be positive")
     generator = torch.Generator()
@@ -111,23 +117,26 @@ def simulate(
         generator.seed()
     else:
         generator.manual_seed(seed)
-    shape = (network.size,) if runs is None else (runs, network.size)
+    shape = (calendar.size,) if runs is None else (runs, calendar.size)
     state = _start(model, start, shape, generator)
     if isinstance(model, Flow):
         # The processors of Apple have no numbers of 64 bits.
         kind = torch.float32 if torch.device(device or "cpu").type == "mps" else torch.float64
-        network, model = network.to(device, kind), model.to(device, kind)
-        found = _flow(model, network, state.to(device, kind), times, tolerance)
+        state = state.to(device, kind)
+        found = _flow(model.to(device, kind), calendar.to(device, kind), state, times, tolerance)
     else:
-        found = _switch(model, network, state, times, step, generator, device)
+        found = _switch(model, calendar, state, times, step, generator, device)
     return Run(
         times.to(found.device, found.dtype if found.is_floating_point() else None),
         dict(zip(model.variables, found.unbind(1), strict=True)),
+        model.states if isinstance(model, Stages) else (),
     )
 
 
 def _start(model: Model, start: Any, shape: tuple[int, ...], generator: torch.Generator) -> Tensor:
     """State at the beginning, with the variables in the first index."""
+    if isinstance(model, Stages):
+        return _stages(model, start, shape, generator)
     values = model.initial(shape, generator)
     if start is not None:
         if not isinstance(start, Mapping):
@@ -141,18 +150,53 @@ def _start(model: Model, start: Any, shape: tuple[int, ...], generator: torch.Ge
         )
     found = []
     for value in values:
-        tensor = torch.as_tensor(value, dtype=torch.float64).cpu()
-        try:
-            wide = tensor.expand(shape)
-        except RuntimeError:
-            message = f"the start has the shape {tuple(tensor.shape)} and the nodes {shape}"
-            raise ValueError(message) from None
+        wide = _wide(value, shape)
         if isinstance(model, Switch):
-            if tensor.min() < 0 or tensor.max() > 1:
+            if wide.min() < 0 or wide.max() > 1:
                 raise ValueError("the start of a Switch must be between zero and one")
             wide = (torch.rand(shape, generator=generator, dtype=torch.float64) < wide).double()
         found.append(wide)
     return torch.stack(found)
+
+
+def _wide(value: Any, shape: tuple[int, ...]) -> Tensor:
+    """Give the shape of the nodes to what the user writes."""
+    tensor = torch.as_tensor(value, dtype=torch.float64).cpu()
+    try:
+        return tensor.expand(shape)
+    except RuntimeError:
+        message = f"the start has the shape {tuple(tensor.shape)} and the nodes {shape}"
+        raise ValueError(message) from None
+
+
+def _stages(
+    model: Stages, start: Any, shape: tuple[int, ...], generator: torch.Generator
+) -> Tensor:
+    """Numbers of the states at the beginning."""
+    count = len(model.states)
+    if start is None:
+        (start,) = model.initial(shape, generator)
+    if isinstance(start, Mapping) and set(start) != {"state"}:
+        if unknown := set(start) - set(model.states):
+            raise ValueError(f"the model has no state {', '.join(sorted(unknown))}")
+        chance = torch.stack([_wide(start.get(name, 0), shape) for name in model.states])
+        rest = 1 - chance.sum(0)
+        if chance.min() < 0 or rest.min() < -1e-9:
+            raise ValueError("the probabilities of the states must be positive and add up to one")
+        others = [k for k, name in enumerate(model.states) if name not in start]
+        if others:
+            chance[others[0]] = rest.clamp(min=0)
+        elif rest.max() > 1e-9:
+            raise ValueError("the probabilities of the states must be positive and add up to one")
+        random = torch.rand(shape, generator=generator, dtype=torch.float64)
+        return (chance.cumsum(0)[:-1] <= random).sum(0)[None]
+    state = _wide(start["state"] if isinstance(start, Mapping) else start, shape)
+    if bool((state != state.round()).any()) or state.min() < 0 or state.max() >= count:
+        raise ValueError(
+            "the start of Stages needs a dictionary with the probability of some states, or the "
+            f"number of the state of each node, from 0 to {count - 1}"
+        )
+    return state[None].long()
 
 
 def _rate(model: Flow, network: Network, state: Tensor) -> Tensor:
@@ -174,39 +218,45 @@ def _node(model: Flow, *values: Tensor) -> Tensor:
     return torch.stack([torch.as_tensor(rate).to(values[0]).expand_as(values[0]) for rate in rates])
 
 
-def _flow(model: Flow, network: Network, state: Tensor, times: Tensor, tolerance: float) -> Tensor:
+def _flow(
+    model: Flow, calendar: Calendar, state: Tensor, times: Tensor, tolerance: float
+) -> Tensor:
     """Solve the equations with a Runge-Kutta method of order five that chooses its steps."""
-    grid = times.to(state.device, state.dtype)
-    late = bool(grid[0] > 0)
-    if late:
-        grid = torch.cat([grid.new_zeros(1), grid])
-    if len(grid) == 1:
-        return state[None]
-    found: Tensor = odeint(
-        lambda _, now: _rate(model, network, now),
-        state,
-        grid,
-        rtol=tolerance,
-        atol=tolerance / 100,
-        method="dopri5",
-    )
-    return found[1:] if late else found
+    found = []
+    for number, duration, inside in calendar.pieces(times.tolist()):
+        network = calendar.networks[number]
+        # The solver needs different times, from the start to the end of the piece.
+        moments = sorted({0.0, duration, *inside})
+        if len(moments) == 1:
+            found += [state] * len(inside)
+            continue
+        path = odeint(
+            lambda _, now, network=network: _rate(model, network, now),
+            state,
+            torch.tensor(moments, dtype=state.dtype, device=state.device),
+            rtol=tolerance,
+            atol=tolerance / 100,
+            method="dopri5",
+        )
+        found += [path[moments.index(moment)] for moment in inside]
+        state = path[-1]
+    return torch.stack(found)
 
 
 @dataclass(frozen=True, eq=False)
 class _Block:
     """Nodes without links between them, with their model and the links that arrive."""
 
-    model: Switch
+    model: Any
     nodes: Tensor
     matrix: Tensor
     strength: Tensor
 
 
-def _blocks(model: Switch, network: Network, device: Any = None) -> list[_Block]:
+def _blocks(model: Switch | Stages, network: Network, device: Any = None) -> list[_Block]:
     """Divide the nodes in blocks without links inside."""
     if bool((network.source == network.target).any()):
-        raise ValueError("in a Switch a node cannot have a link to itself")
+        raise ValueError("in a Switch and in Stages a node cannot have a link to itself")
     color = _colors(network)
     model = model.to(device, torch.float32)
     place = torch.empty(network.size, dtype=torch.long)
@@ -286,9 +336,90 @@ def _chance(block: _Block, state: Tensor, duration: float) -> Tensor:
     return end + (state[block.nodes].T - end) * torch.exp(-speed * duration)
 
 
+class _Totals(Mapping[str, Tensor]):
+    """Sum of the links to some nodes from the ones in each state, only if somebody asks."""
+
+    def __init__(self, names: tuple[str, ...], block: _Block, state: _State) -> None:
+        self.names, self.block, self.state = names, block, state
+
+    def __getitem__(self, name: str) -> Tensor:
+        return (self.block.matrix @ self.state.nodes_in(self.names.index(name))).T
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.names)
+
+    def __len__(self) -> int:
+        return len(self.names)
+
+
+class _State:
+    """Number of the state of each node, and tables of zeros and ones for the sums."""
+
+    def __init__(self, numbers: Tensor) -> None:
+        self.numbers = numbers
+        self.tables: dict[int, Tensor] = {}
+
+    def nodes_in(self, number: int) -> Tensor:
+        """Return a table with a one for the nodes in a state."""
+        if number not in self.tables:
+            self.tables[number] = (self.numbers == number).float()
+        return self.tables[number]
+
+    def change(self, nodes: Tensor, numbers: Tensor) -> None:
+        """Write the new states of some nodes."""
+        self.numbers[nodes] = numbers
+        for number, table in self.tables.items():
+            table[nodes] = (numbers == number).float()
+
+
+def _flip(block: _Block, state: _State, duration: float, generator: torch.Generator) -> None:
+    """Change the nodes of a block of a `Switch`."""
+    chance = _chance(block, state.nodes_in(1), duration)
+    random = torch.rand(chance.shape, generator=generator, device=chance.device)
+    state.change(block.nodes, (random < chance).T.byte())
+
+
+def _jump(block: _Block, state: _State, duration: float, generator: torch.Generator) -> None:
+    """Change the nodes of a block of `Stages`.
+
+    The rates are constant, because the neighbours wait. So the time until the next change of a
+    node is an exponential number, and it changes again until the duration ends.
+    """
+    names = block.model.states
+    now = state.numbers[block.nodes]
+    shape = now.T.shape
+    changes = block.model.rates(_Totals(names, block, state), block.strength)
+    if unknown := {name for pair in changes for name in pair} - set(names):
+        raise ValueError(f"the model has no state {', '.join(sorted(unknown))}")
+    rates = torch.stack(
+        [
+            torch.as_tensor(rate, dtype=torch.float32, device=now.device).expand(shape).reshape(-1)
+            for rate in changes.values()
+        ]
+    )
+    before, after = torch.tensor(
+        [[names.index(name) for name in pair] for pair in changes], device=now.device
+    ).T
+    now = now.T.reshape(-1).long()
+    place, left = torch.arange(len(now), device=now.device), torch.tensor(duration)
+    while len(place):
+        # At the beginning these are all the nodes, and there is no need to copy them.
+        some = slice(None) if len(place) == len(now) else place
+        possible = torch.where(before[:, None] == now[some], rates[:, some], 0)
+        speed = possible.sum(0)
+        random = torch.rand(speed.shape, generator=generator, device=now.device)
+        ready = random < -torch.expm1(-speed * left)
+        place, possible = place[ready], possible[:, ready].cumsum(0)
+        left = left.to(speed).expand_as(speed)[ready] + torch.log1p(-random[ready]) / speed[ready]
+        random = torch.rand(left.shape, generator=generator, device=now.device) * possible[-1:]
+        choice = (possible <= random).sum(0).clamp(max=len(after) - 1)
+        now[place] = after[choice]
+    state.change(block.nodes, now.reshape(shape).T.byte())
+
+
 def _switch(
-    model: Switch,
-    network: Network,
+    model: Switch | Stages,
+    calendar: Calendar,
     start: Tensor,
     times: Tensor,
     step: float,
@@ -296,21 +427,25 @@ def _switch(
     device: torch.device | str | None,
 ) -> Tensor:
     """Change the nodes at random, one block after another."""
-    blocks = _blocks(model, network, device)
+    blocks: dict[int, list[_Block]] = {}
     generator = torch.Generator(device or "cpu")
     generator.manual_seed(int(torch.randint(2**62, (), generator=seeds)))
-    state = start[0].float().reshape(-1, network.size).T.contiguous().to(device)
-    found = []
-    now = 0.0
-    for time in times.tolist():
-        steps = math.ceil((time - now) / step - 1e-9)
-        for block, duration in _schedule(blocks, steps, (time - now) / max(steps, 1)):
-            chance = _chance(block, state, duration)
-            random = torch.rand(chance.shape, generator=generator, device=chance.device)
-            state[block.nodes] = (random < chance).T.float()
-        found.append(state.T.reshape(start[0].shape) > 0.5)
-        now = time
-    return torch.stack(found)[:, None]
+    state = _State(start[0].byte().reshape(-1, calendar.size).T.contiguous().to(device))
+    change = _flip if isinstance(model, Switch) else _jump
+    found = list[Tensor]()
+    for number, duration, inside in calendar.pieces(times.tolist()):
+        if number not in blocks:
+            blocks[number] = _blocks(model, calendar.networks[number], device)
+        now = 0.0
+        for time in inside if inside and inside[-1] == duration else [*inside, duration]:
+            steps = math.ceil((time - now) / step - 1e-9)
+            for block, length in _schedule(blocks[number], steps, (time - now) / max(steps, 1)):
+                change(block, state, length, generator)
+            if time in inside:
+                found.append(state.numbers.T.reshape(start[0].shape).clone())
+            now = time
+    result = torch.stack(found)[:, None]
+    return result.bool() if isinstance(model, Switch) else result
 
 
 @dataclass(frozen=True)

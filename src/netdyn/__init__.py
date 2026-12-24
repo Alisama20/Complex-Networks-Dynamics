@@ -3,6 +3,8 @@
 from .infer import Links, find_links
 from .measure import disagreement, memory, order_parameter, overlap
 from .models import (
+    SEIR,
+    SIR,
     Epidemic,
     FitzHughNagumo,
     Flow,
@@ -12,13 +14,18 @@ from .models import (
     Languages,
     LotkaVolterra,
     PowerGrid,
+    Rumor,
+    Stages,
     Switch,
     Voter,
 )
-from .network import Network
+from .network import Calendar, Network
 from .simulate import Equilibrium, Run, equilibrium, simulate
 
 __all__ = [
+    "SEIR",
+    "SIR",
+    "Calendar",
     "Epidemic",
     "Equilibrium",
     "FitzHughNagumo",
@@ -31,7 +38,9 @@ __all__ = [
     "LotkaVolterra",
     "Network",
     "PowerGrid",
+    "Rumor",
     "Run",
+    "Stages",
     "Switch",
     "Voter",
     "disagreement",
@@ -43,4 +52,4 @@ __all__ = [
     "simulate",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

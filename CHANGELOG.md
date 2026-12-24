@@ -2,6 +2,15 @@
 
 The format is the one of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-24
+
+### Added
+
+- `Stages`: models where the nodes have several states.
+- `SIR`, `SEIR` and `Rumor`.
+- `Calendar`: links that change with the time, for all the models.
+- An example with the real contacts of a conference, and a comparison with a published simulation of the same epidemic.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added
@@ -26,5 +35,6 @@ First version as a package. The tag `coursework` has the exercises that it began
 
 - The license is MIT. It was GPL-2.0.
 
+[0.3.0]: https://github.com/Alisama20/netdyn/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Alisama20/netdyn/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Alisama20/netdyn/releases/tag/v0.1.0
