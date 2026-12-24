@@ -261,7 +261,7 @@ Bugs, questions and new models are welcome in the [issues](https://github.com/Al
 12. A. S. Mata and S. C. Ferreira, *Europhysics Letters* **103**, 48003 (2013).
 13. F. Vazquez and V. M. Eguíluz, *New Journal of Physics* **10**, 063011 (2008).
 14. D. J. Amit, H. Gutfreund and H. Sompolinsky, *Physical Review Letters* **55**, 1530 (1985).
-15. V. Vera-Ávila, R. Sevilla-Escoboza, A. A. Lozano-Sánchez, R. R. Rivera-Durán and J. M. Buldú, *Data in Brief* **28**, 105012 (2020). The data are in [Zenodo](https://doi.org/10.5281/zenodo.3521009).
+15. V. Vera-Ávila, R. Sevilla-Escoboza, A. A. Lozano-Sánchez, R. R. Rivera-Durón and J. M. Buldú, *Data in Brief* **28**, 105012 (2020). The data are in [Zenodo](https://doi.org/10.5281/zenodo.3521009).
 16. S. Li, B. Singhal and J.-S. Li, [arXiv:2310.15990](https://arxiv.org/abs/2310.15990) (2023). The values are the means of its Figure 6, read from the picture.
 17. W. O. Kermack and A. G. McKendrick, *Proceedings of the Royal Society A* **115**, 700 (1927).
 18. R. M. Anderson and R. M. May, *Infectious Diseases of Humans*, Oxford University Press (1991).
