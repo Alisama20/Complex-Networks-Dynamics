@@ -15,7 +15,7 @@ Give it a graph of [NetworkX](https://networkx.org/) or a matrix, and choose wha
 - **Twelve models** ready to use, each one with its paper.
 - **Real contacts**: links with a strength, that change between the day and the night.
 - **Your own model** in a few lines: what a node does, and what goes through a link.
-- **The links of a network**, from the signals of its nodes. It found the wires of a real experiment, and also the ones in the wrong place.
+- **The links of a network**, from the signals of its nodes. It found the wires of a real experiment, and also some that are probably in the wrong place.
 - **Equilibrium and stability** of any model, without a derivative by hand.
 - **Many simulations at once**, on the processor or on a graphics card.
 - **Gradients** of the result, to fit or to optimize a network.
