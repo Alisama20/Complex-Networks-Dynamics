@@ -132,6 +132,8 @@ The authors of the experiment published 5000 simulations of an epidemic with the
 | Mean number of infections in that case | 204 | 210 |
 | The same three, if all the contacts have the same duration | 42.4 %, 45.6 %, 284 | 41.7 %, 46.3 %, 285 |
 
+The paper does not say at what time the epidemic begins. Here it is at midnight. If it begins with the first contact of the day, the first number is near 40 %, and the size of the large epidemics is the same.
+
 ## Find the links
 
 Often we can measure the nodes, but nobody knows the links: neurons, genes, machines. `find_links` finds them from the signals, with their directions. It does not need the equations of the nodes.
@@ -229,7 +231,7 @@ The processor has 16 threads and the card is an NVIDIA RTX PRO 2000. With less t
 - The time until a change of a node has an exponential distribution, so all the infections do not last the same.
 - `find_links` needs signals that are different. If the nodes move together, one of them has information about another one also without a link. With 28 neurons in the same rhythm and a noise of 2 %, most of the links that it finds are false.
 - `equilibrium` works with dense matrices, up to some thousands of variables.
-- In a network where everybody has a link to everybody, a `Switch` changes one node after another, and it is slow.
+- In a network where everybody has a link to everybody, a `Switch` or `Stages` changes one node after another, and it is slow.
 
 [EoN](https://github.com/springer-math/Mathematics-of-Epidemics-on-Networks) has more models of epidemics, [Brian](https://briansimulator.org/) more models of neurons, and [NetworkDynamics.jl](https://github.com/JuliaDynamics/NetworkDynamics.jl) more kinds of links, in Julia.
 
