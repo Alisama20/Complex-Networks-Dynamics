@@ -1,285 +1,201 @@
-# Complex-Networks-Dynamics
+# netdyn
 
-Computational models of dynamics *on* and *of* complex networks, covering three interconnected themes: **biophysical neural networks** (from single-neuron models to attractor memory), **social dynamics** (opinion spreading and language competition), and **ecological networks** (food-web structure, trophic coherence, and May stability). Numba JIT-accelerated simulations throughout.
+[![CI](https://github.com/Alisama20/netdyn/actions/workflows/ci.yml/badge.svg)](https://github.com/Alisama20/netdyn/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/netdyn)](https://pypi.org/project/netdyn/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Alisama20/netdyn/blob/main/examples/netdyn.ipynb)
 
-## Repository structure
+**What happens in a network: epidemics, neurons, opinions, ecosystems and power grids, with PyTorch.**
 
-```
-Complex-Networks-Dynamics/
-├── notebooks/
-│   ├── Neural_Networks.ipynb          # TEMA 4 — neuron models & synapses (Spanish)
-│   ├── Neural_Networks_EN.ipynb       # TEMA 4 — English translation
-│   ├── Social_Dynamics.ipynb          # TEMA 6 — voter model & language competition (Spanish)
-│   ├── Social_Dynamics_EN.ipynb       # TEMA 6 — English translation
-│   ├── Ecological_Networks.ipynb      # TEMA 7 — food webs & trophic coherence (Spanish)
-│   └── Ecological_Networks_EN.ipynb   # TEMA 7 — English translation
-├── codigos/
-│   ├── tema4/
-│   │   ├── Ejercicio1.py              # McCulloch-Pitts logic gates
-│   │   ├── Ejercicio2.py              # Hodgkin-Huxley full model
-│   │   ├── Ejercicio3.py              # Hodgkin-Huxley reduced 2D
-│   │   ├── Ejercicio4.py              # FitzHugh-Nagumo model
-│   │   ├── Ejercicio5.py              # Electrical synapses (diffusive coupling)
-│   │   ├── Ejercicio6.py              # Tsodyks-Markram dynamic synapse
-│   │   └── Ejercicio7.py              # Hopfield network (finite temperature)
-│   ├── tema6/
-│   │   ├── Ejercicio1.py              # Voter model on complex networks
-│   │   └── Ejercicio2.py              # Abrams-Strogatz language competition
-│   └── tema7/
-│       └── Ejercicio1.py              # Niche model, trophic coherence, May stability
-├── src/
-│   ├── mcculloch_pitts.py             # MP neuron — NOT, AND, OR, XOR gates
-│   ├── hodgkin_huxley.py              # Full 4D HH model (squid giant axon)
-│   ├── hodgkin_huxley_2d.py           # Reduced 2D HH model
-│   ├── fitzhugh_nagumo.py             # FitzHugh-Nagumo excitability model
-│   ├── electrical_synapses.py         # Gap-junction diffusive coupling
-│   ├── tsodyks_markram.py             # Dynamic synapse (depression/facilitation)
-│   ├── hopfield.py                    # Hopfield attractor network (finite T)
-│   ├── voter_model.py                 # Voter model on small-world & BA networks
-│   ├── abrams_strogatz.py             # Language competition ODE
-│   └── food_web_model.py              # Niche model, trophic coherence, May stability
-├── figures/
-│   ├── t4_mcculloch_pitts.png
-│   ├── t4_hodgkin_huxley.png
-│   ├── t4_hh_gates.png
-│   ├── t4_hh_2d.png
-│   ├── t4_fitzhugh_nagumo.png
-│   ├── t4_fn_phase_portrait.png
-│   ├── t4_electrical_synapses.png
-│   ├── t4_tsodyks_markram.png
-│   ├── t4_hopfield.png
-│   ├── t6_votante.png
-│   ├── t6_voter_ba.png
-│   ├── t6_abrams.png
-│   ├── t7_trofica.png
-│   └── t7_trofica_size.png
-├── .gitattributes
-├── .gitignore
-└── README.md
+Give it a graph of [NetworkX](https://networkx.org/) or a matrix, and choose what each node does. `netdyn` simulates it on the processor or on a graphics card, finds the states of equilibrium, and says whether they are stable.
+
+<img width="860" alt="An infection in a network of people, clocks that synchronize with their neighbours, a signal that travels between neurons, and a memory that repairs a damaged picture of a heart" src="docs/images/overview.png">
+
+- **Nine models** ready to use, each one with its paper.
+- **Your own model** in a few lines: what a node does, and what goes through a link.
+- **Equilibrium and stability** of any model, without a derivative by hand.
+- **Many simulations at once**, on the processor or on a graphics card.
+- **Gradients** of the result, to fit or to optimize a network.
+- **Compared with papers**: each result in the [table](#accuracy) has a reference.
+
+## Installation
+
+```bash
+pip install netdyn
 ```
 
----
+For a graphics card, first install PyTorch [with support for it](https://pytorch.org/get-started/locally/).
 
-## Part I — Biophysical Neural Networks
+## Quick start
 
-### 1. McCulloch–Pitts neuron and logic gates
+An infection in a network of 10000 people, 20 times:
 
-A McCulloch–Pitts (MP) neuron fires if its weighted input sum exceeds a threshold $\theta$:
+```python
+import networkx as nx
+from netdyn import Epidemic, simulate
 
-$$s = \Theta\!\left(\sum_i w_i x_i - \theta\right), \qquad \Theta(u) = \begin{cases}1 & u > 0 \\ 0 & u \le 0\end{cases}$$
+people = nx.barabasi_albert_graph(10_000, 3, seed=1)
+run = simulate(Epidemic(infection=0.2), people, time=50, start=0.01, runs=20, seed=1)
 
-NOT, AND, and OR are linearly separable (single-layer MP neuron). XOR is **not** — it requires a two-layer circuit: XOR = AND(OR($A$,$B$), NAND($A$,$B$)).
+run["state"].shape  # 201 times, 20 runs and 10000 people
+run["state"][-1].double().mean()  # 0.266, the fraction of infected people at the end
+```
 
-#### Logic gate decision regions
+With `device="cuda"` it goes to the graphics card. The results are tensors of PyTorch, and Matplotlib can draw them.
 
-![McCulloch-Pitts logic gates](figures/t4_mcculloch_pitts.png)
+In this network a few people have hundreds of contacts, and the infection survives with a rate that is too low for a network where everybody has six:
 
-*Decision boundaries and truth-table outputs for NOT, AND, OR, and XOR. XOR requires a hidden layer, making it the first example of a multi-layer network.*
+<img width="560" alt="Fraction of infected people against the infection rate for the two networks. The one with very connected people begins at 0.07 and the other at 0.2" src="docs/images/epidemic.png">
 
----
+## Models
 
-### 2. Hodgkin–Huxley model (1952)
-
-The conductance-based model for the squid giant axon couples membrane potential $V$ to three gating variables $m$ (Na activation), $h$ (Na inactivation), and $n$ (K activation):
-
-$$C_m \frac{dV}{dt} = I_{\rm ext} - g_{\rm Na}\,m^3 h\,(V - V_{\rm Na}) - g_{\rm K}\,n^4(V - V_{\rm K}) - g_L(V - V_L)$$
-
-$$\frac{dx}{dt} = \alpha_x(V)(1-x) - \beta_x(V)\,x, \quad x \in \{m, h, n\}$$
-
-The voltage-dependent rate functions $\alpha_x, \beta_x$ were fitted to voltage-clamp data from the squid axon. The model predicts threshold excitability, spike shape, refractory period, and repetitive firing at a critical Hopf bifurcation.
-
-#### Action potentials and gating functions
-
-![Hodgkin-Huxley](figures/t4_hodgkin_huxley.png)
-
-*Membrane potential $V(t)$ for sub-threshold, single-spike, and repetitive-firing current levels. Inset: bifurcation diagram (firing frequency vs $I_{\rm ext}$).*
-
-![HH gating functions](figures/t4_hh_gates.png)
-
-*Left: steady-state curves $m_\infty(V)$, $h_\infty(V)$, $n_\infty(V)$. Right: voltage-dependent time constants $\tau_m$, $\tau_h$, $\tau_n$.*
-
----
-
-### 3. Hodgkin–Huxley reduced 2D model
-
-Using the quasi-static approximation $m \approx m_\infty(V)$ and the empirical relation $h \approx 0.8 - n$, the 4D system reduces to two variables $(V, U)$ amenable to phase-plane analysis:
-
-$$C_m \dot{V} = I - g_{\rm Na} m_\infty^3(V)(0.8-U)(V-V_{\rm Na}) - g_K U^4(V-V_K) - g_L(V-V_L)$$
-$$\dot{U} = \frac{n_\infty(V) - U}{\tau_n(V)}$$
-
-Nullclines, fixed points, and limit cycles are computed directly in the $(V, U)$ phase plane.
-
-#### Phase portrait
-
-![HH 2D phase portrait](figures/t4_hh_2d.png)
-
-*$V$-nullcline (cubic), $U$-nullcline (monotone), and representative trajectories. The intersection determines the resting potential; suprathreshold stimuli send the trajectory around the limit cycle.*
-
----
-
-### 4. FitzHugh–Nagumo model
-
-A two-variable caricature capturing the essential topology of excitable membranes:
-
-$$\dot{v} = v - \frac{v^3}{3} - w + I, \qquad \dot{w} = \varepsilon(v + a - bw), \quad \varepsilon \ll 1$$
-
-Three dynamical regimes appear as $I$ varies:
-- **Resting** (stable node/focus)
-- **Excitable** (threshold-activated transient)
-- **Oscillatory** (stable limit cycle via Andronov–Hopf bifurcation)
-
-#### FitzHugh-Nagumo dynamics and bifurcation
-
-![FitzHugh-Nagumo](figures/t4_fitzhugh_nagumo.png)
-
-*Time series for the three regimes (left) and bifurcation diagram showing the stable fixed-point branch and the limit-cycle amplitude branch separated by a subcritical Hopf point (right).*
-
-![FN phase portrait](figures/t4_fn_phase_portrait.png)
-
-*Phase-plane portrait: cubic $v$-nullcline, linear $w$-nullcline, and trajectories for each regime.*
-
----
-
-### 5. Electrical synapses — diffusive coupling
-
-A gap junction between neurons $i$ and $j$ adds a linear coupling term:
-
-$$C_m \dot{V}_i = \cdots + g_c \sum_{j \in \mathcal{N}(i)}(V_j - V_i)$$
-
-On a 2D regular grid this is the discrete Laplacian; voltage spreads diffusively with coefficient $D = g_c \Delta x^2 / C_m$ and the spatial variance grows as:
-
-$$\sigma^2(t) = \sigma_0^2 + 4Dt$$
-
-![Electrical synapses](figures/t4_electrical_synapses.png)
-
-*Voltage profile at successive times on a 2D grid of gap-junction-coupled neurons. Gaussian broadening confirms diffusive transport; measured $D$ matches the theoretical prediction.*
-
----
-
-### 6. Tsodyks–Markram dynamic synapse
-
-Synaptic resources are partitioned into available ($x$), active ($y$), and inactive ($z$) fractions ($x + y + z = 1$):
-
-$$\dot{x} = z/\tau_{\rm rec}, \quad \dot{y} = -y/\tau_{\rm in} + u\,x\,\delta(t-t_{\rm sp}), \quad \dot{z} = y/\tau_{\rm in} - z/\tau_{\rm rec}$$
-
-The use variable $u$ models residual calcium:
-
-$$\dot{u} = \frac{U_{\rm SE} - u}{\tau_{\rm facil}} + U_{\rm SE}(1-u)\,\delta(t-t_{\rm sp})$$
-
-High $U_{\rm SE}$ → **synaptic depression** (EPSP amplitude decreases during burst). Low $U_{\rm SE}$ → **facilitation** (residual Ca²⁺ increases release probability).
-
-![Tsodyks-Markram](figures/t4_tsodyks_markram.png)
-
-*EPSP amplitude trains for a depressing synapse (top) and a facilitating synapse (bottom) under identical spike-frequency protocols.*
-
----
-
-### 7. Hopfield network at finite temperature
-
-A fully connected network of $N$ Ising spins stores $P$ patterns $\{\boldsymbol{\xi}^\mu\}$ via Hebbian weights:
-
-$$J_{ij} = \frac{1}{N}\sum_{\mu=1}^P \xi_i^\mu \xi_j^\mu, \quad J_{ii} = 0$$
-
-Stochastic updates at temperature $T$:
-
-$$P(s_i = +1) = \frac{1}{1 + e^{-2h_i/T}}, \quad h_i = \sum_j J_{ij} s_j$$
-
-The mean-field overlap $m = \langle \xi_i^\mu s_i \rangle$ satisfies $m = \tanh(m/T)$, predicting a continuous phase transition at $T_c = 1$: perfect recall for $T < T_c$, disordered retrieval for $T > T_c$.
-
-![Hopfield network](figures/t4_hopfield.png)
-
-*Left: measured $m(T)$ (dots) vs mean-field prediction (line) — phase transition at $T_c = 1$. Right: pattern retrieval dynamics showing convergence from a noisy initial state to the stored attractor.*
-
----
-
-## Part II — Social Dynamics on Networks
-
-### 8. Voter model
-
-Each node holds opinion $\sigma_i = \pm 1$. At each step a node copies a random neighbour. The magnetisation $m = N^{-1}\sum_i \sigma_i$ is **conserved in expectation** on any network; fluctuations drive eventual consensus in time $T_c \sim N$.
-
-The topology controls the approach to consensus:
-- **Watts–Strogatz** (small-world): higher rewiring probability $p_{\rm rw}$ shortens $T_c$ — shortcuts spread consensus faster
-- **Barabási–Albert** (scale-free): hubs enforce $\langle m(t) \rangle = m(0)$; variance decays as $\sim 1/N$
-
-![Voter model on small-world](figures/t6_votante.png)
-
-*Magnetisation $m(t)$ on WS networks for several rewiring probabilities. Solid: ensemble average; shaded: individual realisations. More shortcuts → faster consensus.*
-
-![Voter model on BA network](figures/t6_voter_ba.png)
-
-*Voter model on a BA scale-free network with $m(0) = 0.2$. Individual realisations (thin) fluctuate but the ensemble mean (thick) is stationary at $m(0)$, confirming magnetisation conservation.*
-
----
-
-### 9. Abrams–Strogatz language competition
-
-Two languages $A$ (fraction $x$) and $B$ (fraction $1-x$) compete via:
-
-$$\frac{dx}{dt} = (1-x)\,\sigma x^a - x\,(1-\sigma)(1-x)^a$$
-
-- $\sigma \in (0,1)$: prestige of language $A$
-- $a > 0$: volatility (social sensitivity)
-
-**Phase structure**:
-| Parameter regime | Stable fixed points | Outcome |
+| Model | What it is | Reference |
 |---|---|---|
-| $a > 1$ | $x = 0$ and $x = 1$ | One language wins (determined by $\sigma$) |
-| $a < 1$ | $x^* \in (0,1)$ | Stable coexistence |
-| $a = 1$ | All $x$ (neutral) | Marginal |
+| `Kuramoto` | clocks that synchronize | [1] |
+| `PowerGrid` | generators and consumers of electricity | [2] |
+| `FitzHughNagumo` | simple neurons with electrical synapses | [3] |
+| `HodgkinHuxley` | neurons with their real currents and voltages | [4] |
+| `LotkaVolterra` | species that eat or help each other | [5] |
+| `Epidemic` | infections without immunity | [6] |
+| `Voter` | opinions that people copy | [7] |
+| `Languages` | two languages that compete | [8] |
+| `Hopfield` | neurons that remember patterns | [9] |
 
-The critical line $a = 1$ separates coexistence from winner-takes-all dynamics.
+The first five are a `Flow`, with quantities that change continuously, and the others are a `Switch`, with nodes that go at random between two states. The parameters can be a number, or one for each node.
 
-![Abrams-Strogatz](figures/t6_abrams.png)
+## Your own model
 
-*Top: phase diagram in the $(\sigma, a)$ plane. Bottom: temporal evolution of $x(t)$ for four representative parameter pairs — extinction, coexistence, and asymmetric outcomes.*
+```python
+from dataclasses import dataclass
+from netdyn import Flow, Switch
 
----
 
-## Part III — Ecological Networks
+class Heat(Flow):
+    variables = ("temperature",)
 
-### 10. Niche model of food webs
+    def node(self, temperature, total):  # total is the sum over the links
+        return total - 0.1 * temperature
 
-The **niche model** (Williams & Martinez 2000) generates realistic food webs by assigning each species a niche value $n_i \sim U(0,1)$ and a diet range $[c_i - r_i/2,\, c_i + r_i/2]$ drawn from a Beta distribution tuned to a target connectance $C$:
+    def link(self, own, other):
+        return other - own
 
-$$\langle k \rangle = 2CN, \quad r_i \sim \beta\text{-distribution}$$
 
-**Trophic coherence** $q$ measures how well species sort into integer trophic levels. For each directed edge $(i \to j)$ the trophic distance is $x_{ij} = s_j - s_i - 1$, where $s_i$ is the trophic level. A perfectly coherent web has all $x_{ij} = 0$; the coherence parameter $T$ (temperature) quantifies the spread:
+@dataclass(frozen=True)
+class Fashion(Switch):
+    friends: float = 2
 
-$$q = \frac{1}{\sqrt{1 + T^2/\langle x \rangle^2}}$$
+    def rates(self, total, strength):  # total is the sum of the links from nodes in the state one
+        return total >= self.friends, 0.1  # rates to begin and to stop
 
-**May stability criterion**: a random $N \times N$ interaction matrix is stable if $\sigma\sqrt{NC} < 1$, where $\sigma$ is the interaction-strength variance and $C$ is the connectance. Trophically coherent webs are systematically more stable than incoherent ones at the same $N$ and $C$.
 
-#### Food web trophic properties
-
-![Trophic food web analysis](figures/t7_trofica.png)
-
-*Left: spectral abscissa $R$ (largest real part of eigenvalues of the interaction matrix) vs trophic coherence $q$ — more coherent webs are more stable ($R < 0$). Right: trophic distance distribution $p(x)$ for low-$T$ (coherent) and high-$T$ (incoherent) food webs.*
-
-#### Size effects and May's criterion
-
-![Size effects](figures/t7_trofica_size.png)
-
-*Stability $R$ and coherence $q$ as a function of network size $N$ (constant connectance). May's criterion $\sigma\sqrt{NC} = 1$ is shown as the dashed line. Coherent webs (low $T$) remain stable well beyond the May threshold.*
-
----
-
-## Dependencies
-
-```bash
-pip install numpy scipy numba matplotlib networkx
+simulate(Heat(), nx.path_graph(5), time=10, start=[100, 0, 0, 0, 0])
+simulate(Fashion(friends=3), people, time=10, start=0.2)
 ```
 
-Run any notebook:
+## Equilibrium and stability
 
-```bash
-jupyter notebook notebooks/Neural_Networks.ipynb
+`equilibrium` finds a state that does not change, and how fast the small disturbances grow or disappear. PyTorch makes the derivatives, so it also works with your models.
+
+A neuron of the squid is quiet with a small current. When does it begin to fire without end?
+
+```python
+import numpy as np
+from netdyn import HodgkinHuxley, equilibrium
+
+alone = np.zeros((1, 1))
+equilibrium(HodgkinHuxley(current=9.7), alone).stable  # True
+equilibrium(HodgkinHuxley(current=9.8), alone).stable  # False, and the paper [10] says 9.78
 ```
 
----
+The example [`blackout.py`](examples/blackout.py) begins in the equilibrium of a power grid and removes each line. The grid does not survive without the red ones:
+
+<img width="860" alt="A power grid with 10 of its 56 lines in red, and the frequency of its machines after one of them fails: some consumers stop following the others" src="docs/images/blackout.png">
+
+## Gradients
+
+The result of a `Flow` has a gradient with respect to the parameters and the links. How much does the synchrony grow with the coupling?
+
+```python
+import torch
+from netdyn import Kuramoto, order_parameter
+
+coupling = torch.tensor(0.1, requires_grad=True)
+clocks = Kuramoto(frequency=torch.linspace(-0.5, 0.5, 100), coupling=coupling)
+run = simulate(clocks, nx.watts_strogatz_graph(100, 6, 0.2, seed=1), time=20, seed=1)
+order_parameter(run["phase"][-1]).backward()
+coupling.grad  # 0.468
+```
+
+## Accuracy
+
+| | `netdyn` | Known | Source of the known value |
+|---|---|---|---|
+| Synchrony of `Kuramoto` with twice the critical coupling | 0.705(10) | 0.7071 | exact [1] |
+| Current at which `HodgkinHuxley` cannot rest | 9.775 µA/cm² | 9.78 µA/cm² | calculation [10] |
+| Strongest interactions of a stable ecosystem | 0.1003(3) | 0.1000 | theory [5] |
+| Threshold of an epidemic in a square lattice | 0.4122(3) | 0.41219 | simulation [11] |
+| Threshold if everybody has six random contacts | 0.2025(5) | 0.2026 | simulation [12] |
+| Links between different opinions, with four neighbours | 0.3331(1) | 0.3333 | theory [13] |
+| Similarity to a pattern in a memory with 50 | 0.9647(10) | 0.9662 | theory [14] |
+
+The number in brackets is the error of the last digits. The rows are from [`known.py`](benchmarks/known.py), which explains the sizes and the parameters. The tests also compare all the models with exact results in small networks.
+
+## Speed
+
+Networks of 100000 nodes with eight links for each one, in a laptop:
+
+| | Processor | Graphics card |
+|---|---|---|
+| 20 epidemics, for 20 times the duration of the infection | 6.8 s | 1.2 s |
+| `FitzHughNagumo` neurons, for a time of 50 | 5.7 s | 0.7 s |
+
+The processor has 16 threads and the card is an NVIDIA RTX PRO 2000. With less than about 10000 nodes the processor is faster.
+
+## Limits
+
+- The nodes of a `Switch` have two states, so there is no immunity after an infection yet.
+- Only the first variable of a `Flow` goes through the links, and it arrives without a delay.
+- There is no noise in a `Flow`.
+- The links do not change with the time.
+- `equilibrium` works with dense matrices, up to some thousands of variables.
+- In a network where everybody has a link to everybody, a `Switch` changes one node after another, and it is slow.
+
+[EoN](https://github.com/springer-math/Mathematics-of-Epidemics-on-Networks) has more models of epidemics, [Brian](https://briansimulator.org/) more models of neurons, and [NetworkDynamics.jl](https://github.com/JuliaDynamics/NetworkDynamics.jl) more kinds of links, in Julia.
+
+## Examples
+
+The [notebook](examples/netdyn.ipynb) has a short tour, and it also works [in the browser](https://colab.research.google.com/github/Alisama20/netdyn/blob/main/examples/netdyn.ipynb). [`overview.py`](examples/overview.py), [`epidemic.py`](examples/epidemic.py) and [`blackout.py`](examples/blackout.py) make the pictures of this page. They need Matplotlib: `pip install "netdyn[examples]"`.
+
+[The method](docs/method.md) explains the equations and the algorithms.
+
+## Contributing
+
+Bugs, questions and new models are welcome in the [issues](https://github.com/Alisama20/netdyn/issues). A new model needs its paper and a known result to compare with. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## References
+
+1. Y. Kuramoto, in *International Symposium on Mathematical Problems in Theoretical Physics*, 420 (1975).
+2. G. Filatrella, A. H. Nielsen and N. F. Pedersen, *European Physical Journal B* **61**, 485 (2008).
+3. R. FitzHugh, *Biophysical Journal* **1**, 445 (1961).
+4. A. L. Hodgkin and A. F. Huxley, *Journal of Physiology* **117**, 500 (1952).
+5. R. M. May, *Nature* **238**, 413 (1972).
+6. R. Pastor-Satorras and A. Vespignani, *Physical Review Letters* **86**, 3200 (2001).
+7. R. A. Holley and T. M. Liggett, *Annals of Probability* **3**, 643 (1975).
+8. D. M. Abrams and S. H. Strogatz, *Nature* **424**, 900 (2003).
+9. J. J. Hopfield, *Proceedings of the National Academy of Sciences* **79**, 2554 (1982).
+10. J. Guckenheimer and R. A. Oliva, *SIAM Journal on Applied Dynamical Systems* **1**, 105 (2002).
+11. T. Vojta, A. Farquhar and J. Mast, *Physical Review E* **79**, 011111 (2009).
+12. A. S. Mata and S. C. Ferreira, *Europhysics Letters* **103**, 48003 (2013).
+13. F. Vazquez and V. M. Eguíluz, *New Journal of Physics* **10**, 063011 (2008).
+14. D. J. Amit, H. Gutfreund and H. Sompolinsky, *Physical Review Letters* **55**, 1530 (1985).
 
 ## Author
 
 **A. S. Amari Rabah**
 
-Developed as part of the coursework for *Physics of Complex Networks and Interdisciplinary Applications* — Master's Degree in Physics and Mathematics - Fisymat, University of Granada, Spain.
+Project began as part of the coursework for *Physics of Complex Networks and Interdisciplinary Applications* — Master's Degree in Physics and Mathematics (Fisymat), University of Granada, Spain.
+
+## License
+
+[MIT](LICENSE)
